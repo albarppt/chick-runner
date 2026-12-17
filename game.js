@@ -18,6 +18,9 @@
     acceleration: 0.001,
     nightInterval: 500,
     flyingMinScore: 250,
+    phase2MinScore: 500,
+    netKidMinScore: 2000,
+    heroMinScore: 3000,
     hiStorageKey: "anak_ayam_hi_score",
   };
 
@@ -32,6 +35,8 @@
       isNight: false,
       milestoneFlashTimer: 0,
       lastMilestone: 0,
+      heroTransformed: false,
+      heroAnimTimer: 0,
       chick: {
         x: CONFIG.chickX,
         y: CONFIG.groundY - CONFIG.standH,
@@ -102,33 +107,82 @@
     }
   }
 
+  function pickFrom(arr, rng) {
+    return arr[Math.floor(rng() * arr.length)];
+  }
+
   function spawnObstacle(state, rng = Math.random) {
-    const canFly = state.score >= CONFIG.flyingMinScore;
+    const score = state.score;
     const roll = rng();
 
-    if (canFly && roll > 0.72) {
-      const heights = [CONFIG.groundY - 34, CONFIG.groundY - 56, CONFIG.groundY - 84];
-      const y = heights[Math.floor(rng() * heights.length)];
+    if (score >= CONFIG.heroMinScore && roll > 0.45) {
+      const myth = pickFrom(["dragon", "tuyul", "genderuwo", "ufo", "meteor"], rng);
+      if (myth === "ufo") {
+        state.obstacles.push({ type: "ufo", x: CONFIG.width + 20, y: CONFIG.groundY - 64, w: 48, h: 30 });
+      } else if (myth === "meteor") {
+        state.obstacles.push({ type: "meteor", x: CONFIG.width + 20, y: 35, w: 34, h: 34 });
+      } else if (myth === "tuyul") {
+        state.obstacles.push({ type: "tuyul", x: CONFIG.width + 20, y: CONFIG.groundY - 56, w: 28, h: 56 });
+      } else {
+        const h = myth === "dragon" ? 44 : 46;
+        state.obstacles.push({ type: myth, x: CONFIG.width + 20, y: CONFIG.groundY - h, w: 46, h });
+      }
+    } else if (score >= CONFIG.netKidMinScore && roll > 0.5) {
+      const p3 = pickFrom(["netkid", "motor", "pan"], rng);
+      const dims = { netkid: [50, 54], motor: [54, 38], pan: [34, 32] }[p3];
       state.obstacles.push({
-        type: "bird",
+        type: p3,
         x: CONFIG.width + 20,
-        y,
-        w: 42,
-        h: 26,
+        y: CONFIG.groundY - dims[1],
+        w: dims[0],
+        h: dims[1],
+      });
+    } else if (score >= CONFIG.flyingMinScore && roll > 0.64) {
+      if (rng() > 0.45) {
+        // Paired crows: mid (must duck) + high (blocks jumping over mid)
+        state.obstacles.push(
+          { type: "bird", x: CONFIG.width + 20, y: CONFIG.groundY - 56, w: 42, h: 26 },
+          { type: "bird", x: CONFIG.width + 32, y: CONFIG.groundY - 114, w: 42, h: 26 }
+        );
+      } else {
+        const heights = [CONFIG.groundY - 34, CONFIG.groundY - 56, CONFIG.groundY - 84];
+        state.obstacles.push({
+          type: "bird",
+          x: CONFIG.width + 20,
+          y: pickFrom(heights, rng),
+          w: 42,
+          h: 26,
+        });
+      }
+    } else if (score >= CONFIG.phase2MinScore && roll > 0.42) {
+      const p2 = pickFrom(["snake", "dog"], rng);
+      const dims = p2 === "snake" ? [44, 24] : [44, 34];
+      state.obstacles.push({
+        type: p2,
+        x: CONFIG.width + 20,
+        y: CONFIG.groundY - dims[1],
+        w: dims[0],
+        h: dims[1],
       });
     } else {
       const variants = [
-        { type: "mushroom", w: 26, h: 34 },
-        { type: "fence", w: 32, h: 48 },
-        { type: "cluster", w: 56, h: 36 },
+        { type: "mushroom", w: 26, h: 34, count: 1 },
+        { type: "mushroom", w: 74, h: 34, count: 3 },
+        { type: "fence", w: 32, h: 48, count: 1 },
+        { type: "fence", w: 76, h: 44, count: 3 },
+        { type: "cluster", w: 56, h: 36, count: 1 },
+        { type: "cluster", w: 88, h: 36, count: 2 },
+        { type: "puddle", w: 46, h: 14, count: 1 },
+        { type: "cat", w: 38, h: 32, count: 1 },
       ];
-      const pick = variants[Math.floor(rng() * variants.length)];
+      const pick = pickFrom(variants, rng);
       state.obstacles.push({
         type: pick.type,
         x: CONFIG.width + 20,
         y: CONFIG.groundY - pick.h,
         w: pick.w,
         h: pick.h,
+        count: pick.count,
       });
     }
 
@@ -137,13 +191,32 @@
   }
 
   function stepGame(state, dtFrames = 1, rng = Math.random) {
-    if (state.status !== "running") return { milestone: false, crashed: false };
+    if (state.status !== "running") return { milestone: false, crashed: false, heroTransform: false };
+
+    let heroTransform = false;
+    if (!state.heroTransformed && state.score >= CONFIG.heroMinScore) {
+      state.heroTransformed = true;
+      state.heroAnimTimer = 75;
+      state.chick.vy = CONFIG.jumpVelocity * 1.15;
+      state.chick.isJumping = true;
+      state.chick.isDucking = false;
+      heroTransform = true;
+    }
+
+    const isTransforming = state.heroAnimTimer > 0;
+    if (isTransforming) {
+      state.heroAnimTimer = Math.max(0, state.heroAnimTimer - dtFrames);
+    }
+
+    // Slow down world & jump arc briefly so the spin + fire animation is clearly visible
+    const worldDt = isTransforming ? dtFrames * 0.25 : dtFrames;
+    const chickDt = isTransforming ? dtFrames * 0.45 : dtFrames;
 
     state.frame += dtFrames;
-    state.speed = Math.min(CONFIG.maxSpeed, state.speed + CONFIG.acceleration * dtFrames);
-    state.distance += state.speed * 0.15 * dtFrames;
+    state.speed = Math.min(CONFIG.maxSpeed, state.speed + CONFIG.acceleration * worldDt);
+    state.distance += state.speed * 0.15 * worldDt;
     state.score = Math.floor(state.distance);
-    state.groundOffset = (state.groundOffset + state.speed * dtFrames) % 40;
+    state.groundOffset = (state.groundOffset + state.speed * worldDt) % 40;
 
     // Day/night toggle every nightInterval points
     state.isNight = Math.floor(state.score / CONFIG.nightInterval) % 2 === 1;
@@ -163,8 +236,8 @@
     const chick = state.chick;
     if (chick.isJumping) {
       const grav = chick.isDucking ? CONFIG.fastFallGravity : CONFIG.gravity;
-      chick.vy += grav * dtFrames;
-      chick.y += chick.vy * dtFrames;
+      chick.vy += grav * chickDt;
+      chick.y += chick.vy * chickDt;
 
       const targetH = chick.isDucking ? CONFIG.duckH : CONFIG.standH;
       const floorY = CONFIG.groundY - targetH;
@@ -177,7 +250,7 @@
 
     // Clouds parallax
     for (const c of state.clouds) {
-      c.x -= state.speed * 0.25 * dtFrames;
+      c.x -= state.speed * 0.25 * worldDt;
       if (c.x + c.w < -10) {
         c.x = CONFIG.width + 20 + rng() * 60;
         c.y = 30 + rng() * 60;
@@ -185,36 +258,56 @@
     }
 
     // Obstacles movement & spawn
-    state.spawnTimer -= dtFrames;
+    state.spawnTimer -= worldDt;
     if (state.spawnTimer <= 0) {
       spawnObstacle(state, rng);
     }
 
     for (const obs of state.obstacles) {
-      const obsSpeed = obs.type === "bird" ? state.speed * 1.08 : state.speed;
-      obs.x -= obsSpeed * dtFrames;
-    }
-    state.obstacles = state.obstacles.filter((o) => o.x + o.w > -20);
-
-    // Collision check
-    const chickBox = getChickBox(chick);
-    for (const obs of state.obstacles) {
-      const obsBox = {
-        x: obs.x + 4,
-        y: obs.y + 4,
-        w: obs.w - 8,
-        h: obs.h - 6,
-      };
-      if (boxesOverlap(chickBox, obsBox)) {
-        state.status = "gameover";
-        if (state.score > state.hiScore) {
-          state.hiScore = state.score;
+      let mult = 1;
+      if (obs.type === "bird" || obs.type === "ufo") mult = 1.08;
+      else if (obs.type === "motor" || obs.type === "dog") mult = 1.28;
+      else if (obs.type === "meteor") {
+        mult = 1.1;
+        if (obs.y + obs.h < CONFIG.groundY) {
+          obs.y = Math.min(CONFIG.groundY - obs.h, obs.y + 2.2 * worldDt);
         }
-        return { milestone, crashed: true };
+      }
+      obs.x -= state.speed * mult * worldDt;
+
+      // Burn nearby/touching obstacles during superhero transformation so landing never causes unfair Game Over
+      if (isTransforming && !obs.burning && obs.x <= chick.x + 150 && obs.x + obs.w >= chick.x - 10) {
+        obs.burning = true;
+        obs.burnTimer = 22;
+      }
+      if (obs.burning) {
+        obs.burnTimer = (obs.burnTimer || 0) - dtFrames;
+      }
+    }
+    state.obstacles = state.obstacles.filter((o) => o.x + o.w > -20 && (!o.burning || o.burnTimer > 0));
+
+    // Collision check (briefly invulnerable while transforming into superhero)
+    if (!isTransforming) {
+      const chickBox = getChickBox(chick);
+      for (const obs of state.obstacles) {
+        if (obs.burning) continue;
+        const obsBox = {
+          x: obs.x + 4,
+          y: obs.y + 4,
+          w: obs.w - 8,
+          h: obs.h - 6,
+        };
+        if (boxesOverlap(chickBox, obsBox)) {
+          state.status = "gameover";
+          if (state.score > state.hiScore) {
+            state.hiScore = state.score;
+          }
+          return { milestone, crashed: true, heroTransform };
+        }
       }
     }
 
-    return { milestone, crashed: false };
+    return { milestone, crashed: false, heroTransform };
   }
 
   // --- Browser Audio & Canvas Rendering ---
@@ -252,6 +345,12 @@
         beep(660, 0.08, "square", 0);
         beep(880, 0.14, "square", 0.09);
       },
+      hero: () => {
+        beep(523, 0.08, "triangle", 0);
+        beep(659, 0.08, "triangle", 0.08);
+        beep(784, 0.08, "triangle", 0.16);
+        beep(1046, 0.18, "triangle", 0.24);
+      },
       crash: () => beep(320, 0.22, "sawtooth", 0, 110),
     };
   }
@@ -262,9 +361,41 @@
     const cx = chick.x;
     const cy = chick.y;
     const legToggle = state.status === "running" && Math.floor(state.frame / 6) % 2 === 0;
+    const isHero = state.score >= CONFIG.heroMinScore;
+    const capeWave = Math.sin(state.frame * 0.35) * 3;
 
     ctx.save();
+    if (state.heroAnimTimer > 0) {
+      // Fire aura & sparks during superhero transformation
+      const pulse = Math.sin(state.frame * 0.6) * 4;
+      const centerX = cx + 22;
+      const centerY = cy + 23;
+      const flameColors = ["#FF595E", "#FF924C", "#FFCA3A"];
+      for (let i = 0; i < 8; i++) {
+        const angle = (i / 8) * Math.PI * 2 + state.frame * 0.22;
+        const dist = 24 + (i % 2) * 7 + pulse;
+        ctx.fillStyle = flameColors[i % flameColors.length];
+        ctx.beginPath();
+        ctx.arc(centerX + Math.cos(angle) * dist, centerY + Math.sin(angle) * dist, 5 - (i % 2), 0, Math.PI * 2);
+        ctx.fill();
+      }
+      // Spin the chick 2 full turns
+      const spinProgress = (75 - state.heroAnimTimer) / 75;
+      ctx.translate(centerX, centerY);
+      ctx.rotate(spinProgress * Math.PI * 4);
+      ctx.translate(-centerX, -centerY);
+    }
     if (ducking) {
+      if (isHero) {
+        ctx.fillStyle = "#E63946";
+        ctx.beginPath();
+        ctx.moveTo(cx + 12, cy + 10);
+        ctx.lineTo(cx - 10, cy + 13 + capeWave);
+        ctx.lineTo(cx - 6, cy + 22 + capeWave);
+        ctx.lineTo(cx + 14, cy + 18);
+        ctx.closePath();
+        ctx.fill();
+      }
       // Squished ducking chick
       // Body
       ctx.fillStyle = "#FFD93D";
@@ -295,6 +426,14 @@
       ctx.beginPath();
       ctx.arc(cx + 40, cy + 12, 2.5, 0, Math.PI * 2);
       ctx.fill();
+      if (isHero) {
+        ctx.fillStyle = "#E63946";
+        ctx.fillRect(cx + 34, cy + 8, 11, 7);
+        ctx.fillStyle = "#FFF";
+        ctx.beginPath();
+        ctx.arc(cx + 40, cy + 11.5, 2.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
       // Cheek blush
       ctx.fillStyle = "#FF8FA3";
       ctx.beginPath();
@@ -302,6 +441,16 @@
       ctx.fill();
     } else {
       // Standing / jumping / running chick
+      if (isHero) {
+        ctx.fillStyle = "#E63946";
+        ctx.beginPath();
+        ctx.moveTo(cx + 13, cy + 16);
+        ctx.lineTo(cx - 12, cy + 20 + capeWave);
+        ctx.lineTo(cx - 8, cy + 32 + capeWave);
+        ctx.lineTo(cx + 12, cy + 28);
+        ctx.closePath();
+        ctx.fill();
+      }
       // Legs
       ctx.strokeStyle = "#FF7B00";
       ctx.lineWidth = 3;
@@ -362,14 +511,20 @@
         ctx.lineTo(cx + 28, cy + 13);
         ctx.stroke();
       } else {
-        ctx.fillStyle = "#222";
+        if (isHero) {
+          ctx.fillStyle = "#E63946";
+          ctx.fillRect(cx + 16, cy + 6, 20, 8);
+        }
+        ctx.fillStyle = isHero ? "#FFF" : "#222";
         ctx.beginPath();
         ctx.arc(cx + 31, cy + 10, 2.8, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = "#FFF";
-        ctx.beginPath();
-        ctx.arc(cx + 32, cy + 9, 1, 0, Math.PI * 2);
-        ctx.fill();
+        if (!isHero) {
+          ctx.fillStyle = "#FFF";
+          ctx.beginPath();
+          ctx.arc(cx + 32, cy + 9, 1, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
 
       // Rosy cheek
@@ -383,6 +538,9 @@
 
   function drawObstacle(ctx, obs, frame, isNight) {
     ctx.save();
+    if (obs.burning) {
+      ctx.globalAlpha = Math.max(0.2, (obs.burnTimer || 0) / 22);
+    }
     if (obs.type === "bird") {
       const flap = Math.floor(frame / 8) % 2 === 0;
       ctx.fillStyle = isNight ? "#A8DADC" : "#4A4E69";
@@ -410,42 +568,308 @@
       ctx.lineTo(obs.x + 6, obs.y + 18);
       ctx.fill();
     } else if (obs.type === "mushroom") {
-      // Stem
-      ctx.fillStyle = "#EAE2B7";
-      ctx.fillRect(obs.x + 8, obs.y + 16, 10, 18);
-      // Cap
-      ctx.fillStyle = "#E63946";
-      ctx.beginPath();
-      ctx.arc(obs.x + 13, obs.y + 16, 13, Math.PI, 0);
-      ctx.fill();
-      // Dots
-      ctx.fillStyle = "#FFF";
-      ctx.beginPath();
-      ctx.arc(obs.x + 9, obs.y + 10, 2.2, 0, Math.PI * 2);
-      ctx.arc(obs.x + 17, obs.y + 12, 1.8, 0, Math.PI * 2);
-      ctx.fill();
+      const count = obs.count || 1;
+      const baseBottom = obs.y + obs.h;
+      const scales = [0.82, 1.12, 0.9];
+      for (let i = 0; i < count; i++) {
+        const sc = count > 1 ? scales[i % scales.length] : 1;
+        const mx = obs.x + i * 24;
+        const stemH = Math.round(18 * sc);
+        const capY = baseBottom - stemH;
+        // Stem
+        ctx.fillStyle = "#EAE2B7";
+        ctx.fillRect(mx + 8, capY, 10, stemH);
+        // Cap
+        ctx.fillStyle = "#E63946";
+        ctx.beginPath();
+        ctx.arc(mx + 13, capY, 12 * sc, Math.PI, 0);
+        ctx.fill();
+        // Dots
+        ctx.fillStyle = "#FFF";
+        ctx.beginPath();
+        ctx.arc(mx + 9, capY - 6 * sc, 2.2, 0, Math.PI * 2);
+        ctx.arc(mx + 17, capY - 4 * sc, 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
     } else if (obs.type === "fence") {
+      const count = obs.count || 1;
       ctx.fillStyle = "#9C6644";
-      ctx.fillRect(obs.x + 3, obs.y + 6, 9, obs.h - 6);
-      ctx.fillRect(obs.x + 20, obs.y + 6, 9, obs.h - 6);
       ctx.fillRect(obs.x, obs.y + 16, obs.w, 6);
       ctx.fillRect(obs.x, obs.y + 32, obs.w, 6);
-      // Pointed tips
+      const posts = count > 1 ? count : 2;
+      const step = count > 1 ? 26 : 17;
+      for (let i = 0; i < posts; i++) {
+        const px = obs.x + 3 + i * step;
+        ctx.fillRect(px, obs.y + 6, 9, obs.h - 6);
+        ctx.beginPath();
+        ctx.moveTo(px, obs.y + 6);
+        ctx.lineTo(px + 4.5, obs.y);
+        ctx.lineTo(px + 9, obs.y + 6);
+        ctx.fill();
+      }
+    } else if (obs.type === "netkid") {
+      const swing = Math.sin(frame * 0.25) * 0.45;
+      const step = Math.floor(frame / 6) % 2 === 0;
+      const kx = obs.x + 28;
+      const ky = obs.y;
+
+      // Legs
+      ctx.strokeStyle = isNight ? "#E0E0E0" : "#333";
+      ctx.lineWidth = 3;
+      ctx.lineCap = "round";
       ctx.beginPath();
-      ctx.moveTo(obs.x + 3, obs.y + 6);
-      ctx.lineTo(obs.x + 7.5, obs.y);
-      ctx.lineTo(obs.x + 12, obs.y + 6);
-      ctx.moveTo(obs.x + 20, obs.y + 6);
-      ctx.lineTo(obs.x + 24.5, obs.y);
-      ctx.lineTo(obs.x + 29, obs.y + 6);
+      ctx.moveTo(kx + 4, ky + 38);
+      ctx.lineTo(kx + (step ? 0 : 8), ky + 53);
+      ctx.moveTo(kx + 10, ky + 38);
+      ctx.lineTo(kx + (step ? 14 : 6), ky + 53);
+      ctx.stroke();
+
+      // Shirt & shorts
+      ctx.fillStyle = "#E76F51";
+      ctx.fillRect(kx, ky + 19, 14, 15);
+      ctx.fillStyle = "#264653";
+      ctx.fillRect(kx, ky + 33, 14, 7);
+
+      // Head
+      ctx.fillStyle = "#F4C29F";
+      ctx.beginPath();
+      ctx.arc(kx + 7, ky + 11, 8, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Backwards cap / hair
+      ctx.fillStyle = "#E63946";
+      ctx.beginPath();
+      ctx.arc(kx + 7, ky + 8, 8.5, Math.PI, 0);
+      ctx.fill();
+      ctx.fillRect(kx + 7, ky + 6, 12, 3);
+
+      // Cheeky eye & grin
+      ctx.fillStyle = "#222";
+      ctx.beginPath();
+      ctx.arc(kx + 4, ky + 11, 1.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#222";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(kx + 4, ky + 13, 3, 0.2, Math.PI - 0.4);
+      ctx.stroke();
+
+      // Arm + swinging fish-scoop net
+      ctx.save();
+      ctx.translate(kx + 2, ky + 24);
+      ctx.rotate(swing);
+      // Arm
+      ctx.strokeStyle = "#F4C29F";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(-10, -4);
+      ctx.stroke();
+      // Long handle
+      ctx.strokeStyle = "#8D5524";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(-8, -3);
+      ctx.lineTo(-26, -12);
+      ctx.stroke();
+      // Net hoop & mesh
+      ctx.strokeStyle = isNight ? "#90E0EF" : "#457B9D";
+      ctx.lineWidth = 2;
+      ctx.fillStyle = "rgba(168, 218, 220, 0.45)";
+      ctx.beginPath();
+      ctx.ellipse(-30, -14, 7, 10, -0.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    } else if (obs.type === "puddle") {
+      ctx.fillStyle = "#6C584C";
+      ctx.beginPath();
+      ctx.ellipse(obs.x + 23, obs.y + 9, 22, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#A98467";
+      ctx.beginPath();
+      ctx.ellipse(obs.x + 18, obs.y + 7, 9, 2.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (obs.type === "cat") {
+      ctx.fillStyle = "#F4A261";
+      ctx.beginPath();
+      ctx.ellipse(obs.x + 20, obs.y + 22, 13, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(obs.x + 11, obs.y + 13, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(obs.x + 5, obs.y + 8);
+      ctx.lineTo(obs.x + 7, obs.y + 1);
+      ctx.lineTo(obs.x + 11, obs.y + 6);
+      ctx.moveTo(obs.x + 12, obs.y + 6);
+      ctx.lineTo(obs.x + 16, obs.y + 1);
+      ctx.lineTo(obs.x + 18, obs.y + 8);
+      ctx.fill();
+      ctx.strokeStyle = "#F4A261";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(obs.x + 32, obs.y + 20);
+      ctx.quadraticCurveTo(obs.x + 38, obs.y + 8, obs.x + 34, obs.y + 5);
+      ctx.stroke();
+      ctx.fillStyle = "#222";
+      ctx.fillRect(obs.x + 7, obs.y + 11, 2, 2);
+    } else if (obs.type === "snake") {
+      const wave = Math.sin(frame * 0.25) * 3;
+      ctx.strokeStyle = "#2A9D8F";
+      ctx.lineWidth = 6;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(obs.x + 4, obs.y + 14);
+      ctx.quadraticCurveTo(obs.x + 18, obs.y + 4 + wave, obs.x + 28, obs.y + 16);
+      ctx.quadraticCurveTo(obs.x + 36, obs.y + 22 - wave, obs.x + 42, obs.y + 14);
+      ctx.stroke();
+      ctx.fillStyle = "#E63946";
+      ctx.fillRect(obs.x - 2, obs.y + 13, 5, 2);
+    } else if (obs.type === "dog") {
+      ctx.fillStyle = "#8D5524";
+      ctx.fillRect(obs.x + 10, obs.y + 14, 24, 12);
+      ctx.beginPath();
+      ctx.arc(obs.x + 10, obs.y + 13, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#5C3A21";
+      ctx.fillRect(obs.x + 11, obs.y + 11, 5, 8);
+      ctx.fillStyle = "#8D5524";
+      ctx.fillRect(obs.x + 12, obs.y + 25, 4, 9);
+      ctx.fillRect(obs.x + 28, obs.y + 25, 4, 9);
+    } else if (obs.type === "motor") {
+      ctx.fillStyle = "#222";
+      ctx.beginPath();
+      ctx.arc(obs.x + 11, obs.y + 30, 8, 0, Math.PI * 2);
+      ctx.arc(obs.x + 43, obs.y + 30, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#D62828";
+      ctx.fillRect(obs.x + 12, obs.y + 16, 28, 10);
+      ctx.fillStyle = "#457B9D";
+      ctx.fillRect(obs.x + 22, obs.y + 4, 12, 12);
+      ctx.fillStyle = "#FFD166";
+      ctx.fillRect(obs.x + 6, obs.y + 15, 5, 4);
+    } else if (obs.type === "pan") {
+      ctx.fillStyle = "#495057";
+      ctx.fillRect(obs.x + 4, obs.y + 12, 22, 18);
+      ctx.fillRect(obs.x + 25, obs.y + 15, 9, 4);
+      ctx.fillStyle = "#ADB5BD";
+      ctx.fillRect(obs.x + 2, obs.y + 10, 26, 4);
+      const steam = (frame % 20) / 2;
+      ctx.strokeStyle = "rgba(200,200,200,0.8)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(obs.x + 10, obs.y + 8 - steam * 0.4);
+      ctx.lineTo(obs.x + 12, obs.y - steam * 0.4);
+      ctx.moveTo(obs.x + 18, obs.y + 8 - steam * 0.4);
+      ctx.lineTo(obs.x + 20, obs.y - steam * 0.4);
+      ctx.stroke();
+    } else if (obs.type === "dragon") {
+      ctx.fillStyle = "#2A9D8F";
+      ctx.beginPath();
+      ctx.ellipse(obs.x + 28, obs.y + 28, 14, 12, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(obs.x + 20, obs.y + 14, 10, 0, Math.PI * 2);
+      ctx.fill();
+      // Sleepy eye
+      ctx.strokeStyle = "#222";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(obs.x + 15, obs.y + 13);
+      ctx.lineTo(obs.x + 21, obs.y + 13);
+      ctx.stroke();
+      // Chili flame
+      if (Math.floor(frame / 10) % 2 === 0) {
+        ctx.fillStyle = "#FF595E";
+        ctx.beginPath();
+        ctx.moveTo(obs.x + 10, obs.y + 17);
+        ctx.lineTo(obs.x - 4, obs.y + 14);
+        ctx.lineTo(obs.x - 2, obs.y + 22);
+        ctx.closePath();
+        ctx.fill();
+      }
+    } else if (obs.type === "tuyul") {
+      ctx.strokeStyle = "#8D5524";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(obs.x + 9, obs.y + 28);
+      ctx.lineTo(obs.x + 7, obs.y + 56);
+      ctx.moveTo(obs.x + 19, obs.y + 28);
+      ctx.lineTo(obs.x + 21, obs.y + 56);
+      ctx.stroke();
+      ctx.fillStyle = "#E9C46A";
+      ctx.fillRect(obs.x + 8, obs.y + 16, 12, 14);
+      ctx.beginPath();
+      ctx.arc(obs.x + 14, obs.y + 9, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#6C584C";
+      ctx.beginPath();
+      ctx.arc(obs.x + 22, obs.y + 22, 6, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (obs.type === "genderuwo") {
+      ctx.fillStyle = "#3D2C2E";
+      ctx.beginPath();
+      ctx.ellipse(obs.x + 23, obs.y + 26, 18, 20, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#FF595E";
+      ctx.fillRect(obs.x + 15, obs.y + 16, 4, 4);
+      ctx.fillRect(obs.x + 24, obs.y + 16, 4, 4);
+      ctx.fillStyle = "#FFB4A2";
+      ctx.beginPath();
+      ctx.arc(obs.x + 21, obs.y + 28, 6, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (obs.type === "ufo") {
+      ctx.fillStyle = "rgba(128, 237, 153, 0.35)";
+      ctx.beginPath();
+      ctx.moveTo(obs.x + 14, obs.y + 18);
+      ctx.lineTo(obs.x + 34, obs.y + 18);
+      ctx.lineTo(obs.x + 42, obs.y + 30);
+      ctx.lineTo(obs.x + 6, obs.y + 30);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = "#90E0EF";
+      ctx.beginPath();
+      ctx.arc(obs.x + 24, obs.y + 10, 10, Math.PI, 0);
+      ctx.fill();
+      ctx.fillStyle = "#6C757D";
+      ctx.beginPath();
+      ctx.ellipse(obs.x + 24, obs.y + 14, 22, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (obs.type === "meteor") {
+      ctx.fillStyle = "#F4A261";
+      ctx.beginPath();
+      ctx.arc(obs.x + 17, obs.y + 17, 14, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#E76F51";
+      ctx.beginPath();
+      ctx.arc(obs.x + 13, obs.y + 14, 3, 0, Math.PI * 2);
+      ctx.arc(obs.x + 22, obs.y + 20, 4, 0, Math.PI * 2);
       ctx.fill();
     } else {
-      // Bush cluster
+      // Bush cluster (single or double with varied height)
+      const count = obs.count || 1;
+      const baseBottom = obs.y + obs.h;
       ctx.fillStyle = isNight ? "#52B788" : "#2D6A4F";
+      for (let i = 0; i < count; i++) {
+        const sc = count > 1 ? (i % 2 === 0 ? 1.12 : 0.78) : 1;
+        const bx = obs.x + i * 32;
+        ctx.beginPath();
+        ctx.arc(bx + 14, baseBottom - 12 * sc, 12 * sc, 0, Math.PI * 2);
+        ctx.arc(bx + 28, baseBottom - 19 * sc, 15 * sc, 0, Math.PI * 2);
+        ctx.arc(bx + 42, baseBottom - 12 * sc, 12 * sc, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    if (obs.burning) {
+      const flicker = Math.sin(frame * 0.9) * 3;
+      ctx.fillStyle = "#FF595E";
       ctx.beginPath();
-      ctx.arc(obs.x + 14, obs.y + 24, 12, 0, Math.PI * 2);
-      ctx.arc(obs.x + 28, obs.y + 17, 15, 0, Math.PI * 2);
-      ctx.arc(obs.x + 42, obs.y + 24, 12, 0, Math.PI * 2);
+      ctx.arc(obs.x + obs.w * 0.3, obs.y + obs.h * 0.4 + flicker, 9, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#FFCA3A";
+      ctx.beginPath();
+      ctx.arc(obs.x + obs.w * 0.65, obs.y + obs.h * 0.3 - flicker, 7, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();
@@ -487,6 +911,20 @@
     for (let x = -state.groundOffset; x < CONFIG.width; x += 40) {
       ctx.fillRect(x + 8, CONFIG.groundY + 7, 6, 2);
       ctx.fillRect(x + 24, CONFIG.groundY + 13, 3, 2);
+    }
+
+    // Rain streaks in Phase 3 storms
+    if (state.score >= CONFIG.netKidMinScore && Math.floor(state.score / 400) % 2 === 1) {
+      ctx.strokeStyle = night ? "rgba(173, 216, 230, 0.35)" : "rgba(100, 149, 237, 0.35)";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      for (let i = 0; i < 18; i++) {
+        const rx = ((i * 53 + state.frame * 5) % CONFIG.width);
+        const ry = ((i * 37 + state.frame * 9) % (CONFIG.groundY - 15));
+        ctx.moveTo(rx, ry);
+        ctx.lineTo(rx - 5, ry + 12);
+      }
+      ctx.stroke();
     }
 
     // Obstacles & Chick
@@ -588,7 +1026,8 @@
       const dtFrames = dtMs / (1000 / 60);
 
       const events = stepGame(state, dtFrames);
-      if (events.milestone) sfx.milestone();
+      if (events.heroTransform) sfx.hero();
+      else if (events.milestone) sfx.milestone();
       if (events.crashed) {
         sfx.crash();
         try {

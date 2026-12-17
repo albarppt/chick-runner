@@ -64,4 +64,93 @@ assert.equal(restarted.status, "running");
 assert.equal(restarted.score, 0);
 assert.equal(restarted.hiScore, hitState.hiScore);
 
+// 6. Phase 3 (2000+) and Phase 4 (3000+) obstacle gating
+const lowScoreState = createGameState(0);
+startOrJump(lowScoreState);
+lowScoreState.distance = 1999;
+lowScoreState.score = 1999;
+lowScoreState.spawnTimer = 1;
+stepGame(lowScoreState, 1, () => 0.9);
+assert.ok(!["netkid", "motor", "pan", "dragon", "tuyul", "genderuwo", "ufo", "meteor"].includes(lowScoreState.obstacles[0]?.type));
+
+const phase3State = createGameState(0);
+startOrJump(phase3State);
+phase3State.distance = 2000;
+phase3State.score = 2000;
+phase3State.spawnTimer = 1;
+stepGame(phase3State, 1, () => 0.6); // roll > 0.5 -> Phase 3 pool
+assert.ok(["netkid", "motor", "pan"].includes(phase3State.obstacles[0]?.type));
+
+const phase4State = createGameState(0);
+startOrJump(phase4State);
+phase4State.heroTransformed = true;
+phase4State.distance = 3000;
+phase4State.score = 3000;
+phase4State.spawnTimer = 1;
+stepGame(phase4State, 1, () => 0.9); // roll > 0.45 -> Phase 4 myth pool
+assert.ok(["dragon", "tuyul", "genderuwo", "ufo", "meteor"].includes(phase4State.obstacles[0]?.type));
+
+// 7. Meteor falls diagonally toward ground
+const meteorState = createGameState(0);
+startOrJump(meteorState);
+meteorState.obstacles.push({ type: "meteor", x: 500, y: 35, w: 34, h: 34 });
+stepGame(meteorState, 1, () => 0.1);
+assert.ok(meteorState.obstacles[0].y > 35);
+
+// 8. Superhero transformation at 3000 triggers jump, timer, and slow-mo
+const heroState = createGameState(0);
+startOrJump(heroState);
+heroState.distance = 3000;
+heroState.score = 3000;
+heroState.obstacles.push({ type: "fence", x: 400, y: CONFIG.groundY - 48, w: 32, h: 48 });
+const heroRes = stepGame(heroState, 1, () => 0.1);
+assert.equal(heroRes.heroTransform, true);
+assert.equal(heroState.heroTransformed, true);
+assert.ok(heroState.heroAnimTimer > 0);
+assert.equal(heroState.chick.isJumping, true);
+// Obstacle moves at 0.25x speed during slow-mo
+assert.equal(heroState.obstacles[0].x, 400 - heroState.speed * 0.25);
+
+// 9. Paired crows force ducking (duck clears, standing hits)
+const pairState = createGameState(0);
+startOrJump(pairState);
+pairState.distance = 300;
+pairState.score = 300;
+pairState.spawnTimer = 1;
+stepGame(pairState, 1, () => 0.7); // roll > 0.64 and rng() > 0.45 -> paired crows
+assert.equal(pairState.obstacles.length, 2);
+assert.equal(pairState.obstacles[0].y, CONFIG.groundY - 56);
+assert.equal(pairState.obstacles[1].y, CONFIG.groundY - 114);
+
+const duckClear = createGameState(0);
+duckClear.status = "running";
+setDuck(duckClear, true);
+duckClear.obstacles.push(
+  { type: "bird", x: duckClear.chick.x, y: CONFIG.groundY - 56, w: 42, h: 26 },
+  { type: "bird", x: duckClear.chick.x + 12, y: CONFIG.groundY - 114, w: 42, h: 26 }
+);
+const duckRes = stepGame(duckClear, 1, () => 0.1);
+assert.equal(duckRes.crashed, false);
+
+const standHit = createGameState(0);
+startOrJump(standHit);
+standHit.obstacles.push({ type: "bird", x: standHit.chick.x, y: CONFIG.groundY - 56, w: 42, h: 26 });
+const standRes = stepGame(standHit, 1, () => 0.1);
+assert.equal(standRes.crashed, true);
+
+// 10. Nearby obstacle during superhero transform burns and never kills chick
+const burnState = createGameState(0);
+burnState.status = "running";
+burnState.distance = 3000;
+burnState.score = 3000;
+burnState.obstacles.push({ type: "fence", x: burnState.chick.x + 40, y: CONFIG.groundY - 48, w: 32, h: 48 });
+const bRes = stepGame(burnState, 1, () => 0.1);
+assert.equal(bRes.crashed, false);
+assert.equal(burnState.obstacles[0].burning, true);
+for (let i = 0; i < 25; i++) {
+  stepGame(burnState, 1, () => 0.1);
+}
+assert.equal(burnState.status, "running");
+assert.equal(burnState.obstacles.filter((o) => o.burning).length, 0);
+
 console.log("All Anak Ayam Runner checks passed.");
