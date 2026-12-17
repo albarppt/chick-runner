@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Anak Ayam Runner</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    body {
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      background: #f7f7f7;
+      font-family: "Courier New", Courier, monospace;
+      color: #535353;
+      transition: background 0.6s ease, color 0.6s ease;
+      user-select: none;
+      -webkit-user-select: none;
+      padding: 16px;
+    }
+    body.night {
+      background: #1a1a2e;
+      color: #e0e0e0;
+    }
+    .game-wrap {
+      width: 100%;
+      max-width: 800px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 12px;
+    }
+    h1 {
+      font-size: 1.25rem;
+      letter-spacing: 1px;
+    }
+    canvas {
+      width: 100%;
+      height: auto;
+      aspect-ratio: 800 / 260;
+      border-bottom: 2px solid transparent;
+      border-radius: 8px;
+      background: #ffffff;
+      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.08);
+      touch-action: manipulation;
+      cursor: pointer;
+      transition: background 0.6s ease;
+    }
+    body.night canvas {
+      background: #16213e;
+      box-shadow: 0 4px 18px rgba(0, 0, 0, 0.4);
+    }
+    .controls-hint {
+      font-size: 0.85rem;
+      opacity: 0.8;
+      text-align: center;
+    }
+    .mobile-btns {
+      display: none;
+      gap: 12px;
+      width: 100%;
+      max-width: 360px;
+    }
+    .mobile-btns button {
+      flex: 1;
+      padding: 12px;
+      font-family: inherit;
+      font-size: 1rem;
+      font-weight: bold;
+      border: 2px solid #535353;
+      border-radius: 8px;
+      background: #fff3b0;
+      color: #333;
+      cursor: pointer;
+    }
+    @media (pointer: coarse), (max-width: 600px) {
+      .mobile-btns {
+        display: flex;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="game-wrap">
+    <h1>ANAK AYAM RUNNER</h1>
+    <canvas id="game" width="800" height="260" aria-label="Anak Ayam Runner Game"></canvas>
+    <div class="mobile-btns">
+      <button id="btn-duck" type="button">TUNDUK (↓)</button>
+      <button id="btn-jump" type="button">LOMPAT (↑)</button>
+    </div>
+    <p class="controls-hint">
+      Spasi / ↑ / Tap: Lompat &bull; ↓: Tunduk / Turun Cepat &bull; Spasi / Tap saat Game Over: Ulang
+    </p>
+  </div>
+  <script src="game.js"></script>
+</body>
+</html>
