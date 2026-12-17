@@ -153,4 +153,18 @@ for (let i = 0; i < 25; i++) {
 assert.equal(burnState.status, "running");
 assert.equal(burnState.obstacles.filter((o) => o.burning).length, 0);
 
+// 11. Spawn gaps are tighter like T-Rex Runner while remaining jumpable
+const gapLow = createGameState(0);
+gapLow.status = "running";
+gapLow.spawnTimer = 1;
+stepGame(gapLow, 1, () => 0.99);
+assert.ok(gapLow.spawnTimer <= 78 && gapLow.spawnTimer >= 45);
+
+const gapFast = createGameState(0);
+gapFast.status = "running";
+gapFast.speed = CONFIG.maxSpeed;
+gapFast.spawnTimer = 1;
+stepGame(gapFast, 1, () => 0.99);
+assert.ok(gapFast.spawnTimer <= 48 && gapFast.spawnTimer >= 26);
+
 console.log("All Anak Ayam Runner checks passed.");

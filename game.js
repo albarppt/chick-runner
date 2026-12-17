@@ -186,8 +186,9 @@
       });
     }
 
-    const minGap = Math.max(42, 88 - state.speed * 3);
-    state.spawnTimer = Math.floor(minGap + rng() * 55);
+    const minGap = Math.max(26, 62 - state.speed * 2.8);
+    const maxExtra = Math.max(18, 42 - state.speed * 1.5);
+    state.spawnTimer = Math.floor(minGap + rng() * maxExtra);
   }
 
   function stepGame(state, dtFrames = 1, rng = Math.random) {
