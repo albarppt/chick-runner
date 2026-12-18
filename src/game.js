@@ -41,6 +41,7 @@
       godMode: false,
       bossDragon: null,
       bossGenderuwo: null,
+      bossUfo: null,
       nextEventScore: CONFIG.heroMinScore + 120,
       chick: {
         x: CONFIG.chickX,
@@ -121,12 +122,7 @@
     const roll = rng();
 
     if (score >= CONFIG.heroMinScore && roll > 0.45) {
-      const myth = pickFrom(["ufo", "meteor"], rng);
-      if (myth === "ufo") {
-        state.obstacles.push({ type: "ufo", x: CONFIG.width + 20, y: CONFIG.groundY - 64, w: 48, h: 30 });
-      } else {
-        state.obstacles.push({ type: "meteor", x: CONFIG.width + 20, y: 35, w: 34, h: 34 });
-      }
+      state.obstacles.push({ type: "meteor", x: CONFIG.width + 20, y: 35, w: 34, h: 34 });
     } else if (score >= CONFIG.netKidMinScore && roll > 0.5) {
       const p3 = pickFrom(["netkid", "motor", "pan"], rng);
       const dims = { netkid: [50, 54], motor: [54, 38], pan: [34, 32] }[p3];
@@ -222,8 +218,14 @@
   }
 
   function stepBosses(state, worldDt, rng) {
-    if (!state.bossDragon && !state.bossGenderuwo && state.score >= state.nextEventScore && state.heroAnimTimer <= 0) {
-      const event = pickFrom(["dragon", "genderuwo", "meteor"], rng);
+    if (
+      !state.bossDragon &&
+      !state.bossGenderuwo &&
+      !state.bossUfo &&
+      state.score >= state.nextEventScore &&
+      state.heroAnimTimer <= 0
+    ) {
+      const event = pickFrom(["dragon", "genderuwo", "meteor", "ufo"], rng);
       if (event === "dragon") {
         state.bossDragon = {
           x: CONFIG.width + 20,
@@ -236,6 +238,14 @@
         state.bossGenderuwo = {
           x: CONFIG.width + 20,
           y: CONFIG.groundY - 132,
+          phase: "enter",
+          shotsLeft: 3 + Math.floor(rng() * 3),
+          fireTimer: 18,
+        };
+      } else if (event === "ufo") {
+        state.bossUfo = {
+          x: CONFIG.width + 20,
+          y: 62,
           phase: "enter",
           shotsLeft: 3 + Math.floor(rng() * 3),
           fireTimer: 18,
@@ -286,6 +296,23 @@
           thrown: true,
           vx: -(4 + rng() * 6.5),
           vy: -4.5,
+        });
+      },
+      worldDt,
+      rng
+    );
+
+    advanceBoss(
+      state,
+      "bossUfo",
+      (boss) => {
+        const laserHeights = [CONFIG.groundY - 24, CONFIG.groundY - 54, CONFIG.groundY - 82];
+        state.obstacles.push({
+          type: "laser",
+          x: boss.x - 18,
+          y: pickFrom(laserHeights, rng),
+          w: 40,
+          h: 12,
         });
       },
       worldDt,
@@ -363,7 +390,7 @@
 
     // Bosses & regular obstacle spawn
     stepBosses(state, worldDt, rng);
-    if (!state.bossDragon && !state.bossGenderuwo) {
+    if (!state.bossDragon && !state.bossGenderuwo && !state.bossUfo) {
       state.spawnTimer -= worldDt;
       if (state.spawnTimer <= 0) {
         spawnObstacle(state, rng);
@@ -383,6 +410,7 @@
         let mult = 1;
         if (obs.type === "bird" || obs.type === "ufo") mult = 1.08;
         else if (obs.type === "fireball") mult = 1.15;
+        else if (obs.type === "laser") mult = 1.35;
         else if (obs.type === "motor" || obs.type === "dog") mult = 1.28;
         else if (obs.type === "meteor") {
           mult = 1.1;
@@ -959,6 +987,15 @@
       ctx.moveTo(obs.x + 18, obs.y + 8 - steam * 0.4);
       ctx.lineTo(obs.x + 20, obs.y - steam * 0.4);
       ctx.stroke();
+    } else if (obs.type === "laser") {
+      ctx.save();
+      ctx.shadowColor = "#70E000";
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = "#38B000";
+      ctx.fillRect(obs.x, obs.y, obs.w, obs.h);
+      ctx.fillStyle = "#CCFF33";
+      ctx.fillRect(obs.x + 4, obs.y + 3, obs.w - 8, obs.h - 6);
+      ctx.restore();
     } else if (obs.type === "fireball") {
       const flicker = Math.sin(frame * 0.8) * 2.5;
       ctx.fillStyle = "#FF595E";
@@ -1176,6 +1213,54 @@
     ctx.restore();
   }
 
+  function drawBossUfo(ctx, boss, frame) {
+    const hover = Math.sin(frame * 0.16) * 6;
+    const x = boss.x;
+    const y = boss.y + hover;
+    const lightColors = ["#FF595E", "#FFCA3A", "#8AC926", "#1982C4"];
+
+    ctx.save();
+    // Faint tractor beam glow below
+    ctx.fillStyle = "rgba(112, 224, 0, 0.16)";
+    ctx.beginPath();
+    ctx.moveTo(x + 28, y + 42);
+    ctx.lineTo(x + 92, y + 42);
+    ctx.lineTo(x + 112, CONFIG.groundY);
+    ctx.lineTo(x + 8, CONFIG.groundY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Glass dome
+    ctx.fillStyle = "#90E0EF";
+    ctx.beginPath();
+    ctx.arc(x + 60, y + 26, 26, Math.PI, 0);
+    ctx.fill();
+
+    // Saucer hull
+    ctx.fillStyle = "#6C757D";
+    ctx.beginPath();
+    ctx.ellipse(x + 60, y + 32, 56, 16, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Blinking rim lights
+    const shift = Math.floor(frame / 6);
+    for (let i = 0; i < 5; i++) {
+      ctx.fillStyle = lightColors[(i + shift) % lightColors.length];
+      ctx.beginPath();
+      ctx.arc(x + 20 + i * 20, y + 32, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Cannon charge glow when about to shoot
+    if (boss.phase === "attack" && boss.fireTimer < 14) {
+      ctx.fillStyle = "#CCFF33";
+      ctx.beginPath();
+      ctx.arc(x + 4, y + 34, 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function renderGame(ctx, state) {
     const night = state.isNight;
     ctx.clearRect(0, 0, CONFIG.width, CONFIG.height);
@@ -1234,6 +1319,9 @@
     }
     if (state.bossGenderuwo) {
       drawBossGenderuwo(ctx, state.bossGenderuwo, state.frame);
+    }
+    if (state.bossUfo) {
+      drawBossUfo(ctx, state.bossUfo, state.frame);
     }
     for (const obs of state.obstacles) {
       drawObstacle(ctx, obs, state.frame, night);

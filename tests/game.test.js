@@ -89,7 +89,7 @@ phase4State.distance = 3000;
 phase4State.score = 3000;
 phase4State.spawnTimer = 1;
 stepGame(phase4State, 1, () => 0.9); // roll > 0.45 -> Phase 4 myth pool
-assert.ok(["ufo", "meteor"].includes(phase4State.obstacles[0]?.type));
+assert.equal(phase4State.obstacles[0]?.type, "meteor");
 
 // 7. Meteor falls diagonally toward ground
 const meteorState = createGameState(0);
@@ -227,7 +227,7 @@ gendState.status = "running";
 gendState.heroTransformed = true;
 gendState.distance = 3150;
 gendState.score = 3150;
-stepGame(gendState, 1, () => 0.5); // picks "genderuwo"
+stepGame(gendState, 1, () => 0.35); // picks "genderuwo"
 assert.ok(gendState.bossGenderuwo !== null);
 assert.equal(gendState.bossGenderuwo.phase, "enter");
 
@@ -248,8 +248,29 @@ meteorEventState.status = "running";
 meteorEventState.heroTransformed = true;
 meteorEventState.distance = 3150;
 meteorEventState.score = 3150;
-stepGame(meteorEventState, 1, () => 0.9); // picks "meteor"
+stepGame(meteorEventState, 1, () => 0.6); // picks "meteor"
 assert.ok(meteorEventState.obstacles.filter((o) => o.type === "meteor").length >= 3);
 assert.ok(meteorEventState.nextEventScore > 3150);
+
+// 18. Big UFO boss appears on random event pick ("ufo"), shoots green lasers, then exits
+const ufoState = createGameState(0);
+ufoState.status = "running";
+ufoState.heroTransformed = true;
+ufoState.distance = 3150;
+ufoState.score = 3150;
+stepGame(ufoState, 1, () => 0.9); // picks "ufo"
+assert.ok(ufoState.bossUfo !== null);
+assert.equal(ufoState.bossUfo.phase, "enter");
+
+let laserCount = 0;
+for (let i = 0; i < 360 && ufoState.bossUfo; i++) {
+  ufoState.obstacles = ufoState.obstacles.filter((o) => o.x > ufoState.chick.x + 60);
+  const before = ufoState.obstacles.filter((o) => o.type === "laser").length;
+  stepGame(ufoState, 1, () => 0.5);
+  const after = ufoState.obstacles.filter((o) => o.type === "laser").length;
+  if (after > before) laserCount += after - before;
+}
+assert.ok(laserCount >= 3);
+assert.equal(ufoState.bossUfo, null);
 
 console.log("All Anak Ayam Runner checks passed.");
