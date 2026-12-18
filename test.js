@@ -167,4 +167,15 @@ gapFast.spawnTimer = 1;
 stepGame(gapFast, 1, () => 0.99);
 assert.ok(gapFast.spawnTimer <= 48 && gapFast.spawnTimer >= 26);
 
+// 12. System dark mode starts in night mode and preserves across restart
+const darkState = createGameState(0, true);
+assert.equal(darkState.isNight, true);
+darkState.status = "running";
+stepGame(darkState, 1, () => 0.1);
+assert.equal(darkState.isNight, true);
+darkState.status = "gameover";
+const darkRestarted = startOrJump(darkState);
+assert.equal(darkRestarted.systemDark, true);
+assert.equal(darkRestarted.isNight, true);
+
 console.log("All Anak Ayam Runner checks passed.");

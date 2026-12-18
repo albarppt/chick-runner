@@ -24,9 +24,11 @@
       -webkit-user-select: none;
       padding: 16px;
     }
-    body.night {
-      background: #1a1a2e;
-      color: #e0e0e0;
+    @media (prefers-color-scheme: dark) {
+      body {
+        background: #1a1a2e;
+        color: #e0e0e0;
+      }
     }
     .game-wrap {
       width: 100%;
@@ -52,7 +54,7 @@
       cursor: pointer;
       transition: background 0.6s ease;
     }
-    body.night canvas {
+    canvas.night {
       background: #16213e;
       box-shadow: 0 4px 18px rgba(0, 0, 0, 0.4);
     }

@@ -24,7 +24,7 @@
     hiStorageKey: "anak_ayam_hi_score",
   };
 
-  function createGameState(hiScore = 0) {
+  function createGameState(hiScore = 0, systemDark = false) {
     return {
       status: "idle", // "idle" | "running" | "gameover"
       speed: CONFIG.baseSpeed,
@@ -32,7 +32,8 @@
       score: 0,
       hiScore,
       frame: 0,
-      isNight: false,
+      systemDark: Boolean(systemDark),
+      isNight: Boolean(systemDark),
       milestoneFlashTimer: 0,
       lastMilestone: 0,
       heroTransformed: false,
@@ -81,7 +82,7 @@
 
   function startOrJump(state) {
     if (state.status === "gameover") {
-      const next = createGameState(state.hiScore);
+      const next = createGameState(state.hiScore, state.systemDark);
       next.status = "running";
       return next;
     }
@@ -219,8 +220,9 @@
     state.score = Math.floor(state.distance);
     state.groundOffset = (state.groundOffset + state.speed * worldDt) % 40;
 
-    // Day/night toggle every nightInterval points
-    state.isNight = Math.floor(state.score / CONFIG.nightInterval) % 2 === 1;
+    // Day/night toggle every nightInterval points, starting from system theme
+    const cycleFlip = Math.floor(state.score / CONFIG.nightInterval) % 2 === 1;
+    state.isNight = state.systemDark ? !cycleFlip : cycleFlip;
 
     let milestone = false;
     const currentHundred = Math.floor(state.score / 100);
@@ -970,8 +972,20 @@
       savedHi = 0;
     }
 
-    let state = createGameState(savedHi);
+    const darkQuery =
+      typeof window.matchMedia === "function"
+        ? window.matchMedia("(prefers-color-scheme: dark)")
+        : null;
+    let state = createGameState(savedHi, Boolean(darkQuery && darkQuery.matches));
     let lastTime = performance.now();
+
+    if (darkQuery && typeof darkQuery.addEventListener === "function") {
+      darkQuery.addEventListener("change", (e) => {
+        state.systemDark = e.matches;
+        const cycleFlip = Math.floor(state.score / CONFIG.nightInterval) % 2 === 1;
+        state.isNight = state.systemDark ? !cycleFlip : cycleFlip;
+      });
+    }
 
     function handleJumpOrRestart() {
       const res = startOrJump(state);
@@ -1036,11 +1050,12 @@
         } catch (_) {}
       }
 
-      document.body.classList.toggle("night", state.isNight);
+      canvas.classList.toggle("night", state.isNight);
       renderGame(ctx, state);
       requestAnimationFrame(loop);
     }
 
+    canvas.classList.toggle("night", state.isNight);
     renderGame(ctx, state);
     requestAnimationFrame(loop);
   }
