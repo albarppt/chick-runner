@@ -41,8 +41,8 @@ Tidak memerlukan proses build atau instalasi paket.
 
 1. Clone repositori ini:
    ```bash
-   git clone https://github.com/albarppt/anak-ayam-runner.git
-   cd anak-ayam-runner
+   git clone https://github.com/albarppt/chick-runner.git
+   cd chick-runner
    ```
 2. Buka `index.html` langsung di browser modern, atau jalankan lewat static server lokal:
    ```bash
