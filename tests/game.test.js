@@ -89,7 +89,7 @@ phase4State.distance = 3000;
 phase4State.score = 3000;
 phase4State.spawnTimer = 1;
 stepGame(phase4State, 1, () => 0.9); // roll > 0.45 -> Phase 4 myth pool
-assert.ok(["tuyul", "genderuwo", "ufo", "meteor"].includes(phase4State.obstacles[0]?.type));
+assert.ok(["ufo", "meteor"].includes(phase4State.obstacles[0]?.type));
 
 // 7. Meteor falls diagonally toward ground
 const meteorState = createGameState(0);
@@ -179,18 +179,18 @@ const darkRestarted = startOrJump(darkState);
 assert.equal(darkRestarted.systemDark, true);
 assert.equal(darkRestarted.isNight, true);
 
-// 13. Big boss dragon enters at 3150+, shoots fireballs, then exits
+// 13. Big boss dragon enters on random event pick ("dragon"), shoots fireballs, then exits
 const dragonState = createGameState(0);
 dragonState.status = "running";
 dragonState.heroTransformed = true;
 dragonState.distance = 3150;
 dragonState.score = 3150;
-stepGame(dragonState, 1, () => 0.1);
+stepGame(dragonState, 1, () => 0.1); // picks "dragon"
 assert.ok(dragonState.bossDragon !== null);
 assert.equal(dragonState.bossDragon.phase, "enter");
 
 let firedCount = 0;
-for (let i = 0; i < 320 && dragonState.bossDragon; i++) {
+for (let i = 0; i < 340 && dragonState.bossDragon; i++) {
   dragonState.obstacles = dragonState.obstacles.filter((o) => o.x > dragonState.chick.x + 60);
   const before = dragonState.obstacles.filter((o) => o.type === "fireball").length;
   stepGame(dragonState, 1, () => 0.5);
@@ -199,7 +199,7 @@ for (let i = 0; i < 320 && dragonState.bossDragon; i++) {
 }
 assert.ok(firedCount >= 3);
 assert.equal(dragonState.bossDragon, null);
-assert.ok(dragonState.nextDragonScore > 3150);
+assert.ok(dragonState.nextEventScore > 3150);
 
 // 14. God mode cheat prevents collision game over
 const godState = createGameState(0);
@@ -220,5 +220,36 @@ for (const ch of ["x", "k", "e", "b", "a", "l"]) {
 }
 assert.equal(matched, true);
 assert.equal(buf, "");
+
+// 16. Big Genderuwo boss appears on random event pick ("genderuwo"), throws Tuyul, then exits
+const gendState = createGameState(0);
+gendState.status = "running";
+gendState.heroTransformed = true;
+gendState.distance = 3150;
+gendState.score = 3150;
+stepGame(gendState, 1, () => 0.5); // picks "genderuwo"
+assert.ok(gendState.bossGenderuwo !== null);
+assert.equal(gendState.bossGenderuwo.phase, "enter");
+
+let plantedTuyul = false;
+for (let i = 0; i < 360 && gendState.bossGenderuwo; i++) {
+  gendState.obstacles = gendState.obstacles.filter((o) => o.x > gendState.chick.x + 60);
+  stepGame(gendState, 1, () => (i % 2 === 0 ? 0.2 : 0.8));
+  if (gendState.obstacles.some((o) => o.type === "tuyul" && !o.thrown && o.y === CONFIG.groundY - 56)) {
+    plantedTuyul = true;
+  }
+}
+assert.equal(plantedTuyul, true);
+assert.equal(gendState.bossGenderuwo, null);
+
+// 17. Meteor shower triggers on random event pick ("meteor")
+const meteorEventState = createGameState(0);
+meteorEventState.status = "running";
+meteorEventState.heroTransformed = true;
+meteorEventState.distance = 3150;
+meteorEventState.score = 3150;
+stepGame(meteorEventState, 1, () => 0.9); // picks "meteor"
+assert.ok(meteorEventState.obstacles.filter((o) => o.type === "meteor").length >= 3);
+assert.ok(meteorEventState.nextEventScore > 3150);
 
 console.log("All Anak Ayam Runner checks passed.");

@@ -40,7 +40,8 @@
       heroAnimTimer: 0,
       godMode: false,
       bossDragon: null,
-      nextDragonScore: CONFIG.heroMinScore + 150,
+      bossGenderuwo: null,
+      nextEventScore: CONFIG.heroMinScore + 120,
       chick: {
         x: CONFIG.chickX,
         y: CONFIG.groundY - CONFIG.standH,
@@ -120,15 +121,11 @@
     const roll = rng();
 
     if (score >= CONFIG.heroMinScore && roll > 0.45) {
-      const myth = pickFrom(["tuyul", "genderuwo", "ufo", "meteor"], rng);
+      const myth = pickFrom(["ufo", "meteor"], rng);
       if (myth === "ufo") {
         state.obstacles.push({ type: "ufo", x: CONFIG.width + 20, y: CONFIG.groundY - 64, w: 48, h: 30 });
-      } else if (myth === "meteor") {
-        state.obstacles.push({ type: "meteor", x: CONFIG.width + 20, y: 35, w: 34, h: 34 });
-      } else if (myth === "tuyul") {
-        state.obstacles.push({ type: "tuyul", x: CONFIG.width + 20, y: CONFIG.groundY - 56, w: 28, h: 56 });
       } else {
-        state.obstacles.push({ type: myth, x: CONFIG.width + 20, y: CONFIG.groundY - 46, w: 46, h: 46 });
+        state.obstacles.push({ type: "meteor", x: CONFIG.width + 20, y: 35, w: 34, h: 34 });
       }
     } else if (score >= CONFIG.netKidMinScore && roll > 0.5) {
       const p3 = pickFrom(["netkid", "motor", "pan"], rng);
@@ -194,20 +191,9 @@
     state.spawnTimer = Math.floor(minGap + rng() * maxExtra);
   }
 
-  function stepBossDragon(state, worldDt, rng) {
-    const boss = state.bossDragon;
-    if (!boss) {
-      if (state.score >= state.nextDragonScore && state.heroAnimTimer <= 0) {
-        state.bossDragon = {
-          x: CONFIG.width + 20,
-          y: CONFIG.groundY - 128,
-          phase: "enter",
-          shotsLeft: 3 + Math.floor(rng() * 3),
-          fireTimer: 18,
-        };
-      }
-      return;
-    }
+  function advanceBoss(state, bossKey, onAttack, worldDt, rng) {
+    const boss = state[bossKey];
+    if (!boss) return;
 
     if (boss.phase === "enter") {
       boss.x -= 4 * worldDt;
@@ -218,6 +204,62 @@
     } else if (boss.phase === "attack") {
       boss.fireTimer -= worldDt;
       if (boss.fireTimer <= 0) {
+        onAttack(boss);
+        boss.shotsLeft -= 1;
+        if (boss.shotsLeft <= 0) {
+          boss.phase = "exit";
+        } else {
+          boss.fireTimer = 42;
+        }
+      }
+    } else if (boss.phase === "exit") {
+      boss.x += 4.5 * worldDt;
+      if (boss.x > CONFIG.width + 40) {
+        state[bossKey] = null;
+        state.nextEventScore = state.score + Math.floor(260 + rng() * 320);
+      }
+    }
+  }
+
+  function stepBosses(state, worldDt, rng) {
+    if (!state.bossDragon && !state.bossGenderuwo && state.score >= state.nextEventScore && state.heroAnimTimer <= 0) {
+      const event = pickFrom(["dragon", "genderuwo", "meteor"], rng);
+      if (event === "dragon") {
+        state.bossDragon = {
+          x: CONFIG.width + 20,
+          y: CONFIG.groundY - 128,
+          phase: "enter",
+          shotsLeft: 3 + Math.floor(rng() * 3),
+          fireTimer: 18,
+        };
+      } else if (event === "genderuwo") {
+        state.bossGenderuwo = {
+          x: CONFIG.width + 20,
+          y: CONFIG.groundY - 132,
+          phase: "enter",
+          shotsLeft: 3 + Math.floor(rng() * 3),
+          fireTimer: 18,
+        };
+      } else {
+        // Meteor shower burst (3-4 staggered meteors)
+        const count = 3 + Math.floor(rng() * 2);
+        for (let i = 0; i < count; i++) {
+          state.obstacles.push({
+            type: "meteor",
+            x: CONFIG.width + 20 + i * 165,
+            y: 25 + (i % 2) * 20,
+            w: 34,
+            h: 34,
+          });
+        }
+        state.nextEventScore = state.score + Math.floor(240 + rng() * 280);
+      }
+    }
+
+    advanceBoss(
+      state,
+      "bossDragon",
+      (boss) => {
         const fireHeights = [CONFIG.groundY - 32, CONFIG.groundY - 56, CONFIG.groundY - 84];
         state.obstacles.push({
           type: "fireball",
@@ -226,20 +268,29 @@
           w: 32,
           h: 22,
         });
-        boss.shotsLeft -= 1;
-        if (boss.shotsLeft <= 0) {
-          boss.phase = "exit";
-        } else {
-          boss.fireTimer = 38;
-        }
-      }
-    } else if (boss.phase === "exit") {
-      boss.x += 4.5 * worldDt;
-      if (boss.x > CONFIG.width + 40) {
-        state.bossDragon = null;
-        state.nextDragonScore = state.score + 450;
-      }
-    }
+      },
+      worldDt,
+      rng
+    );
+
+    advanceBoss(
+      state,
+      "bossGenderuwo",
+      (boss) => {
+        state.obstacles.push({
+          type: "tuyul",
+          x: boss.x - 10,
+          y: boss.y + 36,
+          w: 28,
+          h: 56,
+          thrown: true,
+          vx: -(4 + rng() * 6.5),
+          vy: -4.5,
+        });
+      },
+      worldDt,
+      rng
+    );
   }
 
   function stepGame(state, dtFrames = 1, rng = Math.random) {
@@ -310,9 +361,9 @@
       }
     }
 
-    // Boss dragon & regular obstacle spawn
-    stepBossDragon(state, worldDt, rng);
-    if (!state.bossDragon) {
+    // Bosses & regular obstacle spawn
+    stepBosses(state, worldDt, rng);
+    if (!state.bossDragon && !state.bossGenderuwo) {
       state.spawnTimer -= worldDt;
       if (state.spawnTimer <= 0) {
         spawnObstacle(state, rng);
@@ -320,17 +371,27 @@
     }
 
     for (const obs of state.obstacles) {
-      let mult = 1;
-      if (obs.type === "bird" || obs.type === "ufo") mult = 1.08;
-      else if (obs.type === "fireball") mult = 1.15;
-      else if (obs.type === "motor" || obs.type === "dog") mult = 1.28;
-      else if (obs.type === "meteor") {
-        mult = 1.1;
-        if (obs.y + obs.h < CONFIG.groundY) {
-          obs.y = Math.min(CONFIG.groundY - obs.h, obs.y + 2.2 * worldDt);
+      if (obs.thrown) {
+        obs.x += obs.vx * worldDt;
+        obs.vy += 0.55 * worldDt;
+        obs.y += obs.vy * worldDt;
+        if (obs.y >= CONFIG.groundY - obs.h) {
+          obs.y = CONFIG.groundY - obs.h;
+          obs.thrown = false;
         }
+      } else {
+        let mult = 1;
+        if (obs.type === "bird" || obs.type === "ufo") mult = 1.08;
+        else if (obs.type === "fireball") mult = 1.15;
+        else if (obs.type === "motor" || obs.type === "dog") mult = 1.28;
+        else if (obs.type === "meteor") {
+          mult = 1.1;
+          if (obs.y + obs.h < CONFIG.groundY) {
+            obs.y = Math.min(CONFIG.groundY - obs.h, obs.y + 2.2 * worldDt);
+          }
+        }
+        obs.x -= state.speed * mult * worldDt;
       }
-      obs.x -= state.speed * mult * worldDt;
 
       // Burn nearby/touching obstacles during superhero transformation so landing never causes unfair Game Over
       if (isTransforming && !obs.burning && obs.x <= chick.x + 150 && obs.x + obs.w >= chick.x - 10) {
@@ -1061,6 +1122,60 @@
     ctx.restore();
   }
 
+  function drawBossGenderuwo(ctx, boss, frame) {
+    const stomp = Math.sin(frame * 0.18) * 3;
+    const x = boss.x;
+    const y = boss.y + stomp;
+    const throwing = boss.phase === "attack" && boss.fireTimer < 14;
+
+    ctx.save();
+    // Big legs
+    ctx.fillStyle = "#2B1E20";
+    ctx.fillRect(x + 28, y + 96, 20, 36);
+    ctx.fillRect(x + 68, y + 96, 20, 36);
+
+    // Massive hairy body & shoulders
+    ctx.fillStyle = "#3D2C2E";
+    ctx.beginPath();
+    ctx.ellipse(x + 58, y + 68, 42, 42, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Head
+    ctx.beginPath();
+    ctx.arc(x + 48, y + 26, 24, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Throwing arm
+    ctx.strokeStyle = "#4E383B";
+    ctx.lineWidth = 14;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(x + 28, y + 50);
+    ctx.lineTo(x + (throwing ? -8 : 8), y + (throwing ? 30 : 66));
+    ctx.stroke();
+
+    // Glowing red eyes
+    ctx.fillStyle = "#FF595E";
+    ctx.beginPath();
+    ctx.arc(x + 38, y + 22, 4, 0, Math.PI * 2);
+    ctx.arc(x + 52, y + 22, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Mouth & tusks
+    ctx.fillStyle = "#1D1315";
+    ctx.fillRect(x + 34, y + 32, 22, 8);
+    ctx.fillStyle = "#FFF";
+    ctx.beginPath();
+    ctx.moveTo(x + 36, y + 40);
+    ctx.lineTo(x + 39, y + 32);
+    ctx.lineTo(x + 42, y + 40);
+    ctx.moveTo(x + 48, y + 40);
+    ctx.lineTo(x + 51, y + 32);
+    ctx.lineTo(x + 54, y + 40);
+    ctx.fill();
+    ctx.restore();
+  }
+
   function renderGame(ctx, state) {
     const night = state.isNight;
     ctx.clearRect(0, 0, CONFIG.width, CONFIG.height);
@@ -1113,9 +1228,12 @@
       ctx.stroke();
     }
 
-    // Obstacles, Boss Dragon & Chick
+    // Obstacles, Bosses & Chick
     if (state.bossDragon) {
       drawBossDragon(ctx, state.bossDragon, state.frame);
+    }
+    if (state.bossGenderuwo) {
+      drawBossGenderuwo(ctx, state.bossGenderuwo, state.frame);
     }
     for (const obs of state.obstacles) {
       drawObstacle(ctx, obs, state.frame, night);
