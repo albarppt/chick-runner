@@ -38,6 +38,9 @@
       lastMilestone: 0,
       heroTransformed: false,
       heroAnimTimer: 0,
+      godMode: false,
+      bossDragon: null,
+      nextDragonScore: CONFIG.heroMinScore + 150,
       chick: {
         x: CONFIG.chickX,
         y: CONFIG.groundY - CONFIG.standH,
@@ -117,7 +120,7 @@
     const roll = rng();
 
     if (score >= CONFIG.heroMinScore && roll > 0.45) {
-      const myth = pickFrom(["dragon", "tuyul", "genderuwo", "ufo", "meteor"], rng);
+      const myth = pickFrom(["tuyul", "genderuwo", "ufo", "meteor"], rng);
       if (myth === "ufo") {
         state.obstacles.push({ type: "ufo", x: CONFIG.width + 20, y: CONFIG.groundY - 64, w: 48, h: 30 });
       } else if (myth === "meteor") {
@@ -125,8 +128,7 @@
       } else if (myth === "tuyul") {
         state.obstacles.push({ type: "tuyul", x: CONFIG.width + 20, y: CONFIG.groundY - 56, w: 28, h: 56 });
       } else {
-        const h = myth === "dragon" ? 44 : 46;
-        state.obstacles.push({ type: myth, x: CONFIG.width + 20, y: CONFIG.groundY - h, w: 46, h });
+        state.obstacles.push({ type: myth, x: CONFIG.width + 20, y: CONFIG.groundY - 46, w: 46, h: 46 });
       }
     } else if (score >= CONFIG.netKidMinScore && roll > 0.5) {
       const p3 = pickFrom(["netkid", "motor", "pan"], rng);
@@ -190,6 +192,54 @@
     const minGap = Math.max(26, 62 - state.speed * 2.8);
     const maxExtra = Math.max(18, 42 - state.speed * 1.5);
     state.spawnTimer = Math.floor(minGap + rng() * maxExtra);
+  }
+
+  function stepBossDragon(state, worldDt, rng) {
+    const boss = state.bossDragon;
+    if (!boss) {
+      if (state.score >= state.nextDragonScore && state.heroAnimTimer <= 0) {
+        state.bossDragon = {
+          x: CONFIG.width + 20,
+          y: CONFIG.groundY - 128,
+          phase: "enter",
+          shotsLeft: 3 + Math.floor(rng() * 3),
+          fireTimer: 18,
+        };
+      }
+      return;
+    }
+
+    if (boss.phase === "enter") {
+      boss.x -= 4 * worldDt;
+      if (boss.x <= CONFIG.width - 135) {
+        boss.x = CONFIG.width - 135;
+        boss.phase = "attack";
+      }
+    } else if (boss.phase === "attack") {
+      boss.fireTimer -= worldDt;
+      if (boss.fireTimer <= 0) {
+        const fireHeights = [CONFIG.groundY - 32, CONFIG.groundY - 56, CONFIG.groundY - 84];
+        state.obstacles.push({
+          type: "fireball",
+          x: boss.x - 16,
+          y: pickFrom(fireHeights, rng),
+          w: 32,
+          h: 22,
+        });
+        boss.shotsLeft -= 1;
+        if (boss.shotsLeft <= 0) {
+          boss.phase = "exit";
+        } else {
+          boss.fireTimer = 38;
+        }
+      }
+    } else if (boss.phase === "exit") {
+      boss.x += 4.5 * worldDt;
+      if (boss.x > CONFIG.width + 40) {
+        state.bossDragon = null;
+        state.nextDragonScore = state.score + 450;
+      }
+    }
   }
 
   function stepGame(state, dtFrames = 1, rng = Math.random) {
@@ -260,15 +310,19 @@
       }
     }
 
-    // Obstacles movement & spawn
-    state.spawnTimer -= worldDt;
-    if (state.spawnTimer <= 0) {
-      spawnObstacle(state, rng);
+    // Boss dragon & regular obstacle spawn
+    stepBossDragon(state, worldDt, rng);
+    if (!state.bossDragon) {
+      state.spawnTimer -= worldDt;
+      if (state.spawnTimer <= 0) {
+        spawnObstacle(state, rng);
+      }
     }
 
     for (const obs of state.obstacles) {
       let mult = 1;
       if (obs.type === "bird" || obs.type === "ufo") mult = 1.08;
+      else if (obs.type === "fireball") mult = 1.15;
       else if (obs.type === "motor" || obs.type === "dog") mult = 1.28;
       else if (obs.type === "meteor") {
         mult = 1.1;
@@ -289,7 +343,7 @@
     }
     state.obstacles = state.obstacles.filter((o) => o.x + o.w > -20 && (!o.burning || o.burnTimer > 0));
 
-    // Collision check (briefly invulnerable while transforming into superhero)
+    // Collision check (skipped during superhero transform; godMode ignites obstacles)
     if (!isTransforming) {
       const chickBox = getChickBox(chick);
       for (const obs of state.obstacles) {
@@ -301,6 +355,11 @@
           h: obs.h - 6,
         };
         if (boxesOverlap(chickBox, obsBox)) {
+          if (state.godMode) {
+            obs.burning = true;
+            obs.burnTimer = 18;
+            continue;
+          }
           state.status = "gameover";
           if (state.score > state.hiScore) {
             state.hiScore = state.score;
@@ -368,6 +427,53 @@
     const capeWave = Math.sin(state.frame * 0.35) * 3;
 
     ctx.save();
+    if (state.godMode) {
+      // Full-body blazing aura drawn behind the chick's silhouette (keeps face, beak & yellow body 100% clear)
+      const bodyX = cx + (ducking ? 22 : 20);
+      const bodyY = cy + (ducking ? 16 : 23);
+
+      ctx.save();
+      ctx.shadowColor = "#FF5400";
+      ctx.shadowBlur = 16;
+
+      // Full-body leaping flames framing the back, top, and bottom (stopping behind the beak)
+      const flameLayers = [
+        { count: 10, color: "rgba(230, 57, 70, 0.85)", radiusX: ducking ? 26 : 22, radiusY: ducking ? 18 : 26, reach: 16 },
+        { count: 8, color: "rgba(255, 109, 0, 0.9)", radiusX: ducking ? 22 : 18, radiusY: ducking ? 14 : 21, reach: 10 },
+      ];
+      for (let l = 0; l < flameLayers.length; l++) {
+        const layer = flameLayers[l];
+        ctx.fillStyle = layer.color;
+        for (let i = 0; i < layer.count; i++) {
+          // Sweep from top-front (behind beak) -> back -> bottom
+          const t = (i / (layer.count - 1)) * Math.PI * 1.45 + Math.PI * 0.42;
+          const wave = Math.sin(state.frame * 0.55 + i * 1.4 + l) * 5;
+          const bx = bodyX + Math.cos(t) * layer.radiusX;
+          const by = bodyY + Math.sin(t) * layer.radiusY;
+          const tipX = bx + Math.cos(t) * (layer.reach + wave) - 5;
+          const tipY = by + Math.sin(t) * (layer.reach + wave) - 6;
+          ctx.beginPath();
+          ctx.moveTo(bx - 6, by + 5);
+          ctx.quadraticCurveTo(tipX, tipY, bx + 6, by - 5);
+          ctx.closePath();
+          ctx.fill();
+        }
+      }
+
+      // Trailing fire sparks behind the chick
+      const emberColors = ["#FF5400", "#FFBD00", "#FFF3B0"];
+      for (let i = 0; i < 8; i++) {
+        const phase = (state.frame * 1.8 + i * 6) % 38;
+        const ex = cx - 4 - phase;
+        const ey = bodyY + Math.sin(state.frame * 0.35 + i * 1.7) * 10 - phase * 0.2;
+        const er = Math.max(1.5, 4.5 - phase * 0.08);
+        ctx.fillStyle = emberColors[i % emberColors.length];
+        ctx.beginPath();
+        ctx.arc(ex, ey, er, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+    }
     if (state.heroAnimTimer > 0) {
       // Fire aura & sparks during superhero transformation
       const pulse = Math.sin(state.frame * 0.6) * 4;
@@ -425,20 +531,28 @@
       ctx.closePath();
       ctx.fill();
       // Eye
-      ctx.fillStyle = "#222";
+      ctx.fillStyle = state.godMode ? "#D00000" : "#222";
       ctx.beginPath();
       ctx.arc(cx + 40, cy + 12, 2.5, 0, Math.PI * 2);
       ctx.fill();
       if (isHero) {
         ctx.fillStyle = "#E63946";
         ctx.fillRect(cx + 34, cy + 8, 11, 7);
-        ctx.fillStyle = "#FFF";
+        ctx.fillStyle = state.godMode ? "#FFCA3A" : "#FFF";
         ctx.beginPath();
         ctx.arc(cx + 40, cy + 11.5, 2.2, 0, Math.PI * 2);
         ctx.fill();
       }
+      if (state.godMode) {
+        ctx.strokeStyle = "#222";
+        ctx.lineWidth = 2.4;
+        ctx.beginPath();
+        ctx.moveTo(cx + 35, cy + 6);
+        ctx.lineTo(cx + 44, cy + 10);
+        ctx.stroke();
+      }
       // Cheek blush
-      ctx.fillStyle = "#FF8FA3";
+      ctx.fillStyle = state.godMode ? "#E63946" : "#FF8FA3";
       ctx.beginPath();
       ctx.arc(cx + 36, cy + 17, 2.5, 0, Math.PI * 2);
       ctx.fill();
@@ -494,12 +608,20 @@
       ctx.ellipse(cx + 15, cy + 25, 8, 5, wingAngle, 0, Math.PI * 2);
       ctx.fill();
 
-      // Beak
+      // Beak (open fierce beak in godMode)
       ctx.fillStyle = "#FF7B00";
       ctx.beginPath();
-      ctx.moveTo(cx + 36, cy + 12);
-      ctx.lineTo(cx + 45, cy + 15);
-      ctx.lineTo(cx + 36, cy + 18);
+      if (state.godMode) {
+        ctx.moveTo(cx + 36, cy + 11);
+        ctx.lineTo(cx + 46, cy + 13);
+        ctx.lineTo(cx + 37, cy + 15);
+        ctx.lineTo(cx + 45, cy + 18);
+        ctx.lineTo(cx + 36, cy + 19);
+      } else {
+        ctx.moveTo(cx + 36, cy + 12);
+        ctx.lineTo(cx + 45, cy + 15);
+        ctx.lineTo(cx + 36, cy + 18);
+      }
       ctx.closePath();
       ctx.fill();
 
@@ -518,20 +640,29 @@
           ctx.fillStyle = "#E63946";
           ctx.fillRect(cx + 16, cy + 6, 20, 8);
         }
-        ctx.fillStyle = isHero ? "#FFF" : "#222";
+        ctx.fillStyle = state.godMode ? (isHero ? "#FFCA3A" : "#D00000") : (isHero ? "#FFF" : "#222");
         ctx.beginPath();
         ctx.arc(cx + 31, cy + 10, 2.8, 0, Math.PI * 2);
         ctx.fill();
-        if (!isHero) {
+        if (!isHero && !state.godMode) {
           ctx.fillStyle = "#FFF";
           ctx.beginPath();
           ctx.arc(cx + 32, cy + 9, 1, 0, Math.PI * 2);
           ctx.fill();
         }
+        if (state.godMode) {
+          // Sharp angry eyebrow
+          ctx.strokeStyle = "#222";
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.moveTo(cx + 25, cy + 5);
+          ctx.lineTo(cx + 35, cy + 9);
+          ctx.stroke();
+        }
       }
 
       // Rosy cheek
-      ctx.fillStyle = "#FF8FA3";
+      ctx.fillStyle = state.godMode ? "#E63946" : "#FF8FA3";
       ctx.beginPath();
       ctx.arc(cx + 27, cy + 16, 2.6, 0, Math.PI * 2);
       ctx.fill();
@@ -767,31 +898,16 @@
       ctx.moveTo(obs.x + 18, obs.y + 8 - steam * 0.4);
       ctx.lineTo(obs.x + 20, obs.y - steam * 0.4);
       ctx.stroke();
-    } else if (obs.type === "dragon") {
-      ctx.fillStyle = "#2A9D8F";
+    } else if (obs.type === "fireball") {
+      const flicker = Math.sin(frame * 0.8) * 2.5;
+      ctx.fillStyle = "#FF595E";
       ctx.beginPath();
-      ctx.ellipse(obs.x + 28, obs.y + 28, 14, 12, 0, 0, Math.PI * 2);
+      ctx.ellipse(obs.x + 18, obs.y + 11, 14, 9 + flicker * 0.4, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.fillStyle = "#FFCA3A";
       ctx.beginPath();
-      ctx.arc(obs.x + 20, obs.y + 14, 10, 0, Math.PI * 2);
+      ctx.arc(obs.x + 11, obs.y + 11, 6, 0, Math.PI * 2);
       ctx.fill();
-      // Sleepy eye
-      ctx.strokeStyle = "#222";
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(obs.x + 15, obs.y + 13);
-      ctx.lineTo(obs.x + 21, obs.y + 13);
-      ctx.stroke();
-      // Chili flame
-      if (Math.floor(frame / 10) % 2 === 0) {
-        ctx.fillStyle = "#FF595E";
-        ctx.beginPath();
-        ctx.moveTo(obs.x + 10, obs.y + 17);
-        ctx.lineTo(obs.x - 4, obs.y + 14);
-        ctx.lineTo(obs.x - 2, obs.y + 22);
-        ctx.closePath();
-        ctx.fill();
-      }
     } else if (obs.type === "tuyul") {
       ctx.strokeStyle = "#8D5524";
       ctx.lineWidth = 3;
@@ -878,6 +994,73 @@
     ctx.restore();
   }
 
+  function drawBossDragon(ctx, boss, frame) {
+    const hover = Math.sin(frame * 0.14) * 5;
+    const x = boss.x;
+    const y = boss.y + hover;
+    const wingUp = Math.floor(frame / 10) % 2 === 0;
+
+    ctx.save();
+    // Wing
+    ctx.fillStyle = "#21867A";
+    ctx.beginPath();
+    ctx.moveTo(x + 56, y + 48);
+    ctx.lineTo(x + 98, wingUp ? y + 4 : y + 36);
+    ctx.lineTo(x + 108, y + 58);
+    ctx.closePath();
+    ctx.fill();
+
+    // Tail
+    ctx.fillStyle = "#2A9D8F";
+    ctx.beginPath();
+    ctx.moveTo(x + 84, y + 90);
+    ctx.lineTo(x + 124, y + 72);
+    ctx.lineTo(x + 96, y + 106);
+    ctx.closePath();
+    ctx.fill();
+
+    // Big body & belly
+    ctx.beginPath();
+    ctx.ellipse(x + 64, y + 78, 34, 38, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#E9C46A";
+    ctx.beginPath();
+    ctx.ellipse(x + 50, y + 82, 18, 28, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Head & snout facing left
+    ctx.fillStyle = "#2A9D8F";
+    ctx.beginPath();
+    ctx.arc(x + 42, y + 34, 24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillRect(x + 4, y + 26, 30, 20);
+
+    // Horns
+    ctx.fillStyle = "#E9C46A";
+    ctx.beginPath();
+    ctx.moveTo(x + 42, y + 14);
+    ctx.lineTo(x + 54, y - 4);
+    ctx.lineTo(x + 56, y + 16);
+    ctx.fill();
+
+    // Fierce eye
+    ctx.fillStyle = "#FFCA3A";
+    ctx.beginPath();
+    ctx.arc(x + 32, y + 28, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = "#222";
+    ctx.fillRect(x + 30, y + 26, 2.5, 4);
+
+    // Mouth glow when attacking
+    if (boss.phase === "attack" && boss.fireTimer < 14) {
+      ctx.fillStyle = "#FF595E";
+      ctx.beginPath();
+      ctx.arc(x + 4, y + 40, 7, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   function renderGame(ctx, state) {
     const night = state.isNight;
     ctx.clearRect(0, 0, CONFIG.width, CONFIG.height);
@@ -930,7 +1113,10 @@
       ctx.stroke();
     }
 
-    // Obstacles & Chick
+    // Obstacles, Boss Dragon & Chick
+    if (state.bossDragon) {
+      drawBossDragon(ctx, state.bossDragon, state.frame);
+    }
     for (const obs of state.obstacles) {
       drawObstacle(ctx, obs, state.frame, night);
     }
@@ -945,6 +1131,11 @@
       state.milestoneFlashTimer === 0 || Math.floor(state.milestoneFlashTimer / 6) % 2 === 0;
     const scoreStr = showScore ? String(state.score).padStart(5, "0") : "     ";
     ctx.fillText(hiStr + "  " + scoreStr, CONFIG.width - 20, 32);
+    if (state.godMode) {
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#FF924C";
+      ctx.fillText("KEBAL", 16, 32);
+    }
 
     // Prompts
     ctx.textAlign = "center";
@@ -957,6 +1148,15 @@
       ctx.font = "15px 'Courier New', monospace";
       ctx.fillText("Tekan Spasi / Tap untuk main lagi", CONFIG.width / 2, 132);
     }
+  }
+
+  function processCheatKey(buffer, key, target = "KEBAL") {
+    if (!key || key.length !== 1) return { buffer, matched: false };
+    const next = (buffer + key.toUpperCase()).slice(-target.length);
+    if (next === target) {
+      return { buffer: "", matched: true };
+    }
+    return { buffer: next, matched: false };
   }
 
   function initBrowserGame() {
@@ -977,6 +1177,7 @@
         ? window.matchMedia("(prefers-color-scheme: dark)")
         : null;
     let state = createGameState(savedHi, Boolean(darkQuery && darkQuery.matches));
+    let cheatBuffer = "";
     let lastTime = performance.now();
 
     if (darkQuery && typeof darkQuery.addEventListener === "function") {
@@ -1004,6 +1205,12 @@
       } else if (e.code === "ArrowDown" || e.code === "KeyS") {
         e.preventDefault();
         setDuck(state, true);
+      } else if (e.key && e.key.length === 1) {
+        const res = processCheatKey(cheatBuffer, e.key);
+        cheatBuffer = res.buffer;
+        if (res.matched) {
+          state.godMode = !state.godMode;
+        }
       }
     });
 
@@ -1073,6 +1280,7 @@
       startOrJump,
       setDuck,
       stepGame,
+      processCheatKey,
     };
   }
 })(typeof window !== "undefined" ? window : globalThis);

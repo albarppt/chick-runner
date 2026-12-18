@@ -6,6 +6,7 @@ const {
   startOrJump,
   setDuck,
   stepGame,
+  processCheatKey,
 } = require("../src/game.js");
 
 // 1. Start and jump physics
@@ -88,7 +89,7 @@ phase4State.distance = 3000;
 phase4State.score = 3000;
 phase4State.spawnTimer = 1;
 stepGame(phase4State, 1, () => 0.9); // roll > 0.45 -> Phase 4 myth pool
-assert.ok(["dragon", "tuyul", "genderuwo", "ufo", "meteor"].includes(phase4State.obstacles[0]?.type));
+assert.ok(["tuyul", "genderuwo", "ufo", "meteor"].includes(phase4State.obstacles[0]?.type));
 
 // 7. Meteor falls diagonally toward ground
 const meteorState = createGameState(0);
@@ -177,5 +178,47 @@ darkState.status = "gameover";
 const darkRestarted = startOrJump(darkState);
 assert.equal(darkRestarted.systemDark, true);
 assert.equal(darkRestarted.isNight, true);
+
+// 13. Big boss dragon enters at 3150+, shoots fireballs, then exits
+const dragonState = createGameState(0);
+dragonState.status = "running";
+dragonState.heroTransformed = true;
+dragonState.distance = 3150;
+dragonState.score = 3150;
+stepGame(dragonState, 1, () => 0.1);
+assert.ok(dragonState.bossDragon !== null);
+assert.equal(dragonState.bossDragon.phase, "enter");
+
+let firedCount = 0;
+for (let i = 0; i < 320 && dragonState.bossDragon; i++) {
+  dragonState.obstacles = dragonState.obstacles.filter((o) => o.x > dragonState.chick.x + 60);
+  const before = dragonState.obstacles.filter((o) => o.type === "fireball").length;
+  stepGame(dragonState, 1, () => 0.5);
+  const after = dragonState.obstacles.filter((o) => o.type === "fireball").length;
+  if (after > before) firedCount += after - before;
+}
+assert.ok(firedCount >= 3);
+assert.equal(dragonState.bossDragon, null);
+assert.ok(dragonState.nextDragonScore > 3150);
+
+// 14. God mode cheat prevents collision game over
+const godState = createGameState(0);
+godState.status = "running";
+godState.godMode = true;
+godState.obstacles.push({ type: "fence", x: godState.chick.x, y: CONFIG.groundY - 48, w: 32, h: 48 });
+const godRes = stepGame(godState, 1, () => 0.1);
+assert.equal(godRes.crashed, false);
+assert.equal(godState.status, "running");
+
+// 15. Typing "KEBAL" triggers cheat match and resets buffer
+let buf = "";
+let matched = false;
+for (const ch of ["x", "k", "e", "b", "a", "l"]) {
+  const res = processCheatKey(buf, ch);
+  buf = res.buffer;
+  matched = res.matched;
+}
+assert.equal(matched, true);
+assert.equal(buf, "");
 
 console.log("All Anak Ayam Runner checks passed.");
