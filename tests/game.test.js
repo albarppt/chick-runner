@@ -6,7 +6,7 @@ const {
   startOrJump,
   setDuck,
   stepGame,
-} = require("./game.js");
+} = require("../src/game.js");
 
 // 1. Start and jump physics
 const state = createGameState(0);
